@@ -1,0 +1,151 @@
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: golang_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  db:
+    image: postgres:17-alpine
+    container_name: golang_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8080"
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      REDIS_TTL: "60"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+  nginx:
+    build:
+      context: ..
+      dockerfile: infrastructure/nginx/Dockerfile
+    container_name: golang_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  benchmark-db:
+    image: postgres:17-alpine
+    profiles: ["benchmark"]
+    container_name: golang_benchmark_postgres
+    environment:
+      POSTGRES_USER: ${BENCHMARK_DB_USER:-benchmark}
+      POSTGRES_PASSWORD: ${BENCHMARK_DB_PASSWORD:-benchmark}
+      POSTGRES_DB: ${BENCHMARK_DB_NAME:-benchmark}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_benchmark_data:/var/lib/postgresql/data
+    networks:
+      - benchmark
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${BENCHMARK_DB_USER:-benchmark} -d ${BENCHMARK_DB_NAME:-benchmark}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    
+  benchmark-redis:
+    image: redis:7-alpine
+    profiles: ["benchmark"]
+    container_name: golang_benchmark_redis
+    command: redis-server
+    networks:
+      - benchmark
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  benchmark-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["benchmark"]
+    container_name: golang_benchmark_api
+    environment:
+      DB_HOST: benchmark-db
+      DB_PORT: "5432"
+      DB_USER: ${BENCHMARK_DB_USER:-benchmark}
+      DB_PASSWORD: ${BENCHMARK_DB_PASSWORD:-benchmark}
+      DB_NAME: ${BENCHMARK_DB_NAME:-benchmark}
+      DB_SSLMODE: disable
+      APP_PORT: "8080"
+      BENCHMARK_AUTO_MIGRATE: "true"
+      REDIS_HOST: benchmark-redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      REDIS_TTL: "60"
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks:
+      - benchmark
+    depends_on:
+      benchmark-db:
+        condition: service_healthy
+      benchmark-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    
+
+volumes:
+  postgres_data:
+  postgres_benchmark_data:
+    name: golang_postgres_benchmark_data
+  redis_data:
+networks:
+  benchmark:
