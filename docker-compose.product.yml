@@ -1,0 +1,82 @@
+
+name: product-service
+
+services:
+  # ==========================================
+  # PRODUCT DATABASE
+  # ==========================================
+  product-db:
+    image: postgres:17-alpine
+    container_name: product_service_postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: product_service_db
+      POSTGRES_USER: product_user
+      POSTGRES_PASSWORD: product_dev_password_change_me
+
+    ports:
+      - "127.0.0.1:5435:5432"
+
+    volumes:
+      - product_service_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U product_user -d product_service_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - product_service_network
+
+  # ==========================================
+  # PRODUCT API
+  # ==========================================
+  product-api:
+    image: product-service:dev
+    container_name: product_service_api
+    restart: unless-stopped
+
+    environment:
+      APP_PORT: "8080"
+
+      DB_HOST: product-db
+      DB_PORT: "5432"
+      DB_USER: product_user
+      DB_PASSWORD: product_dev_password_change_me
+      DB_NAME: product_service_db
+      DB_SSLMODE: disable
+
+      DB_MAX_OPEN_CONNS: "25"
+      DB_MAX_IDLE_CONNS: "10"
+      DB_CONN_MAX_LIFETIME: "30"
+      DB_CONN_MAX_IDLE_TIME: "5"
+
+      CACHE_ENABLED: "false"
+
+      REDIS_HOST: product-redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      REDIS_TTL: "60"
+
+      TRUSTED_PROXIES: ""
+
+    ports:
+      - "127.0.0.1:8082:8080"
+
+    depends_on:
+      product-db:
+        condition: service_healthy
+
+    networks:
+      - product_service_network
+
+volumes:
+  product_service_postgres_data:
+    name: product_service_postgres_data
+
+networks:
+  product_service_network:
+    name: product_service_network
+    driver: bridge

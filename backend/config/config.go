@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -29,7 +30,14 @@ type Config struct {
 	RedisPort     string
 	RedisPassword string
 	RedisDB       int
-	RedisTTL      int // Seconds
+	RedisTTL      int
+
+	// Cache Configuration
+	CacheEnabled bool
+
+	// Trusted Proxy Configuration
+	// Supports IP addresses and CIDR ranges.
+	TrustedProxies []string
 }
 
 func LoadConfig() *Config {
@@ -52,6 +60,7 @@ func LoadConfig() *Config {
 		DBConnMaxLifetime: getEnvInt("DB_CONN_MAX_LIFETIME", 30),
 		DBConnMaxIdleTime: getEnvInt("DB_CONN_MAX_IDLE_TIME", 5),
 
+		// Benchmark Configuration
 		BenchmarkAutoMigrate: getEnvBool("BENCHMARK_AUTO_MIGRATE", false),
 
 		// Redis Configuration
@@ -60,6 +69,12 @@ func LoadConfig() *Config {
 		RedisPassword: os.Getenv("REDIS_PASSWORD"),
 		RedisDB:       getEnvIntNonNegative("REDIS_DB", 0),
 		RedisTTL:      getEnvInt("REDIS_TTL", 60),
+
+		// Cache Configuration
+		CacheEnabled: getEnvBool("CACHE_ENABLED", true),
+
+		// Trusted Proxies
+		TrustedProxies: getEnvSlice("TRUSTED_PROXIES"),
 	}
 }
 
@@ -67,6 +82,7 @@ func getEnv(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
 	}
+
 	return fallback
 }
 
@@ -103,6 +119,7 @@ func getEnvIntNonNegative(key string, fallback int) int {
 
 func getEnvBool(key string, fallback bool) bool {
 	value := os.Getenv(key)
+
 	if value == "" {
 		return fallback
 	}
@@ -110,6 +127,31 @@ func getEnvBool(key string, fallback bool) bool {
 	result, err := strconv.ParseBool(value)
 	if err != nil {
 		log.Fatalf("Invalid boolean value for %s: %v", key, err)
+	}
+
+	return result
+}
+
+// Reads comma-separated IP addresses or CIDR ranges.
+// Empty value returns nil, meaning no trusted proxies.
+func getEnvSlice(key string) []string {
+	value := strings.TrimSpace(os.Getenv(key))
+
+	if value == "" {
+		return nil
+	}
+
+	parts := strings.Split(value, ",")
+	result := make([]string, 0, len(parts))
+
+	for _, part := range parts {
+		proxy := strings.TrimSpace(part)
+
+		if proxy == "" {
+			continue
+		}
+
+		result = append(result, proxy)
 	}
 
 	return result

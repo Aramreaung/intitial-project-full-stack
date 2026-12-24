@@ -27,6 +27,7 @@ func TestLoadConfigDefaultsAndEnvironment(t *testing.T) {
 		"REDIS_PASSWORD",
 		"REDIS_DB",
 		"REDIS_TTL",
+		"CACHE_ENABLED",
 	} {
 		t.Setenv(key, "")
 	}
@@ -46,6 +47,7 @@ func TestLoadConfigDefaultsAndEnvironment(t *testing.T) {
 		RedisPassword:        "",
 		RedisDB:              0,
 		RedisTTL:             60,
+		CacheEnabled:         true,
 	}, defaults)
 
 	// Database environment
@@ -89,6 +91,7 @@ func TestLoadConfigDefaultsAndEnvironment(t *testing.T) {
 		RedisPassword:        "test-redis-password",
 		RedisDB:              2,
 		RedisTTL:             120,
+		CacheEnabled:         true,
 	}, config)
 }
 
@@ -127,4 +130,38 @@ func TestGetEnvInt(t *testing.T) {
 			assert.Equal(t, test.expected, getEnvInt("TEST_CONFIG_INT", test.fallback))
 		})
 	}
+}
+func TestLoadConfigCacheEnabled(t *testing.T) {
+	t.Setenv("CACHE_ENABLED", "true")
+
+	cfg := LoadConfig()
+
+	assert.True(t, cfg.CacheEnabled)
+}
+
+func TestLoadConfigCacheDisabled(t *testing.T) {
+	t.Setenv("CACHE_ENABLED", "false")
+
+	cfg := LoadConfig()
+
+	assert.False(t, cfg.CacheEnabled)
+}
+
+func TestLoadConfigTrustedProxies(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "172.18.0.5, 172.18.0.6")
+
+	cfg := LoadConfig()
+
+	assert.Equal(t, []string{
+		"172.18.0.5",
+		"172.18.0.6",
+	}, cfg.TrustedProxies)
+}
+
+func TestLoadConfigTrustedProxiesEmpty(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "")
+
+	cfg := LoadConfig()
+
+	assert.Nil(t, cfg.TrustedProxies)
 }

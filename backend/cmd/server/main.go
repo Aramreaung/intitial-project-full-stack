@@ -2,84 +2,136 @@ package main
 
 import (
 	"log"
+	"runtime"
 	"time"
 
-	"github.com/COPXD/golang-postgres/cache"
 	"github.com/COPXD/golang-postgres/config"
-	"github.com/COPXD/golang-postgres/database"
-	"github.com/COPXD/golang-postgres/internal/handlers"
-	"github.com/COPXD/golang-postgres/internal/models"
-	"github.com/COPXD/golang-postgres/internal/repositories"
-	"github.com/COPXD/golang-postgres/internal/routes"
-	"github.com/COPXD/golang-postgres/internal/usecases"
+	"github.com/COPXD/golang-postgres/infrastructure/cache"
+	"github.com/COPXD/golang-postgres/infrastructure/cache/store"
+	"github.com/COPXD/golang-postgres/infrastructure/database"
+	"github.com/COPXD/golang-postgres/internal/product/domain"
+	"github.com/COPXD/golang-postgres/internal/product/handler"
+	"github.com/COPXD/golang-postgres/internal/product/repository"
+	"github.com/COPXD/golang-postgres/internal/product/usecase"
+	"github.com/COPXD/golang-postgres/internal/shared"
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 )
 
+func startRuntimeMonitor() {
+	ticker := time.NewTicker(10 * time.Second)
+
+	go func() {
+		defer ticker.Stop()
+
+		for range ticker.C {
+			var mem runtime.MemStats
+			runtime.ReadMemStats(&mem)
+
+			log.Printf(
+				"[RUNTIME] Alloc=%.2fMB HeapInuse=%.2fMB Sys=%.2fMB NumGC=%d Goroutines=%d",
+				float64(mem.Alloc)/1024/1024,
+				float64(mem.HeapInuse)/1024/1024,
+				float64(mem.Sys)/1024/1024,
+				mem.NumGC,
+				runtime.NumGoroutine(),
+			)
+		}
+	}()
+}
+
 func main() {
-	// 1. Load Config
+	log.Printf(
+		"Go Runtime: NumCPU=%d, GOMAXPROCS=%d",
+		runtime.NumCPU(),
+		runtime.GOMAXPROCS(0),
+	)
+	// 1. Load configuration
 	cfg := config.LoadConfig()
 
 	// 2. Connect PostgreSQL
 	db, err := database.Connect(cfg)
 	if err != nil {
-		log.Printf("Failed to connect database: %v", err)
+		log.Printf("PostgreSQL connection failed: %v", err)
 		return
 	}
-	log.Println("PostgreSQL connected")
 
-	// 3. Benchmark Auto Migration
+	log.Println("PostgreSQL connected")
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+
+	log.Printf(
+		"Go Memory: Alloc=%.2f MB, Sys=%.2f MB, NumGC=%d, NumGoroutine=%d",
+		float64(mem.Alloc)/1024/1024,
+		float64(mem.Sys)/1024/1024,
+		mem.NumGC,
+		runtime.NumGoroutine(),
+	)
+	// 3. Benchmark database migration
 	if cfg.BenchmarkAutoMigrate {
 		if cfg.DBHost != "benchmark-db" ||
 			cfg.DBName != "benchmark" ||
 			cfg.DBUser != "benchmark" {
-			log.Println("Refusing benchmark AutoMigrate outside benchmark-db/benchmark")
+
+			log.Println("Refusing benchmark AutoMigrate outside benchmark database")
 			return
 		}
 
-		if err := db.AutoMigrate(&models.Product{}); err != nil {
-			log.Printf("Failed to migrate benchmark database: %v", err)
+		if err := db.AutoMigrate(&domain.Product{}); err != nil {
+			log.Printf("Benchmark migration failed: %v", err)
 			return
 		}
 
 		log.Println("Benchmark database migration completed")
 	}
 
-	// 4. Connect Redis
-	redisClient, err := cache.NewRedisClient(cfg)
+	// 4. Initialize Repository
+	productRepo := repository.NewPostgresProductRepository(db)
 
-	if err != nil {
-		log.Printf("Failed to connect Redis: %v", err)
-		return
-	}
-	defer func() {
-		if err := redisClient.Close(); err != nil {
-			log.Printf("Failed to close Redis connection: %v", err)
-		} else {
-			log.Println("Redis connection closed")
+	// 5. Initialize Usecase with optional Redis Cache
+	var productUsecase usecase.ProductUsecase
+
+	if cfg.CacheEnabled {
+		redisClient, err := cache.NewRedisClient(cfg)
+		if err != nil {
+			log.Printf("Redis connection failed: %v", err)
+			return
 		}
-	}()
 
-	log.Println("Redis connected")
-	cacheStore := cache.NewRedisStore(redisClient)
-	cacheTTL := time.Duration(cfg.RedisTTL) * time.Second
+		defer func() {
+			if err := redisClient.Close(); err != nil {
+				log.Printf("Redis close failed: %v", err)
+			} else {
+				log.Println("Redis connection closed")
+			}
+		}()
 
-	// 5. Repository
-	productRepo := repositories.NewProductRepository(db)
+		cacheStore := store.NewRedisStore(redisClient)
+		cacheTTL := time.Duration(cfg.RedisTTL) * time.Second
 
-	// 6. Usecase
-	productUsecase := usecases.NewProductUsecaseWithCache(
-		productRepo,
-		cacheStore,
-		cacheTTL,
-	)
-	// 7. Handler
-	productHandler := handlers.NewProductHandler(productUsecase)
-	healthHandler := handlers.NewHealthHandler(db)
+		productUsecase = usecase.NewProductUsecaseWithCache(
+			productRepo,
+			cacheStore,
+			cacheTTL,
+		)
 
-	// 8. Router
+		log.Println("Cache enabled: Redis")
+	} else {
+		productUsecase = usecase.NewProductUsecase(productRepo)
+
+		log.Println("Cache disabled: PostgreSQL only")
+	}
+	startRuntimeMonitor()
+
+	// 6. Initialize Handlers
+	productHandler := handler.NewProductHandler(productUsecase)
+	healthHandler := shared.NewHealthHandler(db)
+
+	// 7. Configure Gin
+	gin.SetMode(gin.ReleaseMode)
 	router := gin.Default()
 
+	// 8. Configure CORS
 	router.Use(cors.New(cors.Config{
 		AllowOrigins: []string{
 			"http://localhost:5173",
@@ -100,13 +152,28 @@ func main() {
 		AllowCredentials: true,
 	}))
 
-	// 9. Routes
-	routes.SetupRoutes(router, productHandler, healthHandler)
+	// 9. Configure Trusted Proxies
+	//
+	// nil means Gin will not trust forwarded headers from proxies.
+	// If this API runs behind Nginx and needs the real client IP,
+	// configure the actual trusted Docker network CIDR here.
+	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatalf("Trusted proxies configuration failed: %v", err)
+	}
 
-	// 10. Start Server
-	log.Println("Server running on :" + cfg.Port)
+	log.Printf("Trusted proxies configured: %v", cfg.TrustedProxies)
+
+	// 10. Register Routes
+	shared.SetupRoutes(
+		router,
+		productHandler,
+		healthHandler,
+	)
+
+	// 11. Start HTTP Server
+	log.Printf("Server running on :%s", cfg.Port)
 
 	if err := router.Run(":" + cfg.Port); err != nil {
-		log.Printf("Server stopped with error: %v", err)
+		log.Fatalf("Server failed: %v", err)
 	}
 }

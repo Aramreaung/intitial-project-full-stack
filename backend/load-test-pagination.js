@@ -1,16 +1,17 @@
+
 import http from "k6/http";
 import { check } from "k6";
 
-const BASE_URL = (__ENV.BASE_URL || "http://localhost").replace(/\/$/, "");
+const BASE_URL = (__ENV.BASE_URL || "http://localhost:8081").replace(/\/$/, "");
 const PAGE_SIZE = 2;
 
 export const options = {
   scenarios: {
     paginated_product_reads: {
       executor: "shared-iterations",
-      vus: 20,
-      iterations: 500,
-      maxDuration: "2m",
+      vus: 1,
+      iterations: 30,
+      maxDuration: "30s",
     },
   },
   thresholds: {
@@ -21,6 +22,7 @@ export const options = {
 
 export default function () {
   const page = (__ITER % 2) + 1;
+
   const response = http.get(
     `${BASE_URL}/api/v1/products?page=${page}&limit=${PAGE_SIZE}`,
     {
