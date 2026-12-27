@@ -130,7 +130,8 @@ func main() {
 
 	// 7. Configure Gin
 	gin.SetMode(gin.ReleaseMode)
-	router := gin.Default()
+	router := gin.New()
+	router.Use(gin.Logger(), middleware.Recovery())
 
 	// Security Headers
 	router.Use(middleware.SecurityHeaders())

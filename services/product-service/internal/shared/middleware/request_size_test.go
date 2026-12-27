@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -97,8 +99,37 @@ func TestRequestSizeLimit(t *testing.T) {
 			router.ServeHTTP(recorder, request)
 
 			assert.Equal(t, tt.expectedStatus, recorder.Code)
+			if tt.expectedStatus == http.StatusRequestEntityTooLarge {
+				assert.JSONEq(t, `{"error":"Request body too large","code":"REQUEST_TOO_LARGE"}`, recorder.Body.String())
+			}
+			if tt.expectedStatus == http.StatusInternalServerError {
+				assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+			}
 		})
 	}
+}
+
+type failingRequestBody struct{}
+
+func (failingRequestBody) Read([]byte) (int, error) {
+	return 0, errors.New("request body read failed")
+}
+
+func TestRequestSizeLimitReadErrorUsesStandardResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	router.POST("/test", RequestSizeLimit(10))
+
+	request := httptest.NewRequest(http.MethodPost, "/test", nil)
+	request.Body = io.NopCloser(failingRequestBody{})
+	request.ContentLength = -1
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	assert.JSONEq(t, `{"error":"Invalid request body","code":"INVALID_REQUEST"}`, recorder.Body.String())
 }
 
 func TestRequestSizeLimitRejectsInvalidConfiguration(t *testing.T) {
@@ -117,4 +148,9 @@ func TestRequestSizeLimitRejectsInvalidConfiguration(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	require.Equal(t, http.StatusInternalServerError, recorder.Code)
+	assert.JSONEq(
+		t,
+		`{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`,
+		recorder.Body.String(),
+	)
 }

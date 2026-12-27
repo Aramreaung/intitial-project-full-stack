@@ -28,7 +28,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -45,32 +45,20 @@ services:
   # MAIN API
   # ==========================================
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: product-service-api:latest
     restart: unless-stopped
     expose:
       - "8080"
     env_file:
       - .env
     environment:
-      DB_HOST: db
-
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
-      REDIS_DB: "0"
-      REDIS_TTL: "60"
-
-      CACHE_ENABLED: "true"
-
-      # Current Nginx IP on backend_default
-      TRUSTED_PROXIES: "172.18.0.5"
-
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      DB_HOST: product-db
+      DB_PORT: "5432"
+      APP_PORT: "8080"
+      CACHE_ENABLED: "false"
+      TRUSTED_PROXIES: ""
+    networks:
+      - product_data
 
     healthcheck:
       test:
@@ -86,13 +74,12 @@ services:
   # NGINX LOAD BALANCER
   # ==========================================
   nginx:
-    build:
-      context: ..
-      dockerfile: infrastructure/nginx/Dockerfile
-    container_name: golang_nginx
+    image: product-service-nginx:latest
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "127.0.0.1:8083:80"
+    networks:
+      - product_data
     depends_on:
       api:
         condition: service_healthy
@@ -180,6 +167,8 @@ services:
     depends_on:
       benchmark-db:
         condition: service_healthy
+      benchmark-redis:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -205,4 +194,8 @@ volumes:
 # NETWORKS
 # ==========================================
 networks:
+  product_data:
+    external: true
+    name: product_service_network
+
   benchmark:

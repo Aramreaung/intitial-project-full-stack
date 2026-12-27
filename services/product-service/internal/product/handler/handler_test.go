@@ -164,6 +164,7 @@ func TestProductHandler_FindAllInvalidPagination(t *testing.T) {
 	for _, path := range []string{
 		"/products?page=0",
 		"/products?page=invalid",
+		"/products?limit=invalid",
 		"/products?limit=0",
 		"/products?limit=101",
 	} {
@@ -175,6 +176,7 @@ func TestProductHandler_FindAllInvalidPagination(t *testing.T) {
 			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 
 			assert.Equal(t, http.StatusBadRequest, recorder.Code)
+			assert.JSONEq(t, `{"error":"Invalid pagination parameters","code":"INVALID_REQUEST"}`, recorder.Body.String())
 			mockUsecase.AssertNotCalled(t, "FindAll", mock.Anything, mock.Anything)
 		})
 	}
@@ -246,7 +248,7 @@ func TestFindAllCursor_InvalidLimit(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/cursor?limit=invalid", nil))
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.JSONEq(t, `{"error":"limit must be a positive integer"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Invalid pagination parameters","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "FindAllAfterID", mock.Anything, mock.Anything)
 }
 
@@ -258,7 +260,7 @@ func TestFindAllCursor_LimitExceedsMaximum(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/cursor?limit=101", nil))
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.JSONEq(t, `{"error":"limit must not exceed 100"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Invalid pagination parameters","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "FindAllAfterID", mock.Anything, mock.Anything)
 }
 
@@ -270,7 +272,7 @@ func TestFindAllCursor_InvalidAfterID(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/cursor?after_id=invalid", nil))
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.JSONEq(t, `{"error":"after_id must be a non-negative integer"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Invalid pagination parameters","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "FindAllAfterID", mock.Anything, mock.Anything)
 }
 
@@ -307,7 +309,8 @@ func TestFindAllCursor_UsecaseError(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/cursor?after_id=10", nil))
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.JSONEq(t, `{"error":"query failed"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), "query failed")
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -409,6 +412,7 @@ func TestProductHandler_CreateInvalidJSON(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	assert.JSONEq(t, `{"error":"Invalid request body","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "Create", mock.Anything)
 }
 
@@ -424,7 +428,8 @@ func TestProductHandler_CreateUsecaseError(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.JSONEq(t, `{"error":"create failed"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), "create failed")
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -437,7 +442,8 @@ func TestProductHandler_FindAllUsecaseError(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products", nil))
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.JSONEq(t, `{"error":"query failed"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), "query failed")
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -449,7 +455,7 @@ func TestProductHandler_FindByIDInvalidID(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/abc", nil))
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.JSONEq(t, `{"error":"Invalid product ID"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Invalid product ID","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "FindByID", mock.Anything)
 }
 
@@ -462,7 +468,8 @@ func TestProductHandler_FindByIDUsecaseError(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/products/7", nil))
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.JSONEq(t, `{"error":"query failed"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), "query failed")
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -476,7 +483,7 @@ func TestProductHandler_UpdateInvalidID(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.JSONEq(t, `{"error":"Invalid product ID"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Invalid product ID","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 }
 
@@ -490,6 +497,7 @@ func TestProductHandler_UpdateInvalidJSON(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	assert.JSONEq(t, `{"error":"Invalid request body","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "Update", mock.Anything, mock.Anything)
 }
 
@@ -505,7 +513,7 @@ func TestProductHandler_UpdateNotFound(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
-	assert.JSONEq(t, `{"error":"Product not found"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Product not found","code":"PRODUCT_NOT_FOUND"}`, recorder.Body.String())
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -521,7 +529,8 @@ func TestProductHandler_UpdateUsecaseError(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.JSONEq(t, `{"error":"update failed"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), "update failed")
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -533,7 +542,7 @@ func TestProductHandler_DeleteInvalidID(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/products/abc", nil))
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.JSONEq(t, `{"error":"Invalid product ID"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Invalid product ID","code":"INVALID_REQUEST"}`, recorder.Body.String())
 	mockUsecase.AssertNotCalled(t, "Delete", mock.Anything)
 }
 
@@ -546,7 +555,7 @@ func TestProductHandler_DeleteNotFound(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/products/7", nil))
 
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
-	assert.JSONEq(t, `{"error":"Product not found"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"Product not found","code":"PRODUCT_NOT_FOUND"}`, recorder.Body.String())
 	mockUsecase.AssertExpectations(t)
 }
 
@@ -559,6 +568,7 @@ func TestProductHandler_DeleteUsecaseError(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/products/7", nil))
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.JSONEq(t, `{"error":"delete failed"}`, recorder.Body.String())
+	assert.JSONEq(t, `{"error":"An unexpected error occurred","code":"INTERNAL_SERVER_ERROR"}`, recorder.Body.String())
+	assert.NotContains(t, recorder.Body.String(), "delete failed")
 	mockUsecase.AssertExpectations(t)
 }

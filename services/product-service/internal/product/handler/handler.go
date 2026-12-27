@@ -7,6 +7,7 @@ import (
 
 	"github.com/COPXD/product-service/internal/product/domain"
 	"github.com/COPXD/product-service/internal/product/usecase"
+	"github.com/COPXD/product-service/internal/shared/apierror"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -32,12 +33,12 @@ func (h *ProductHandler) Create(c *gin.Context) {
 	var product domain.Product
 
 	if err := c.ShouldBindJSON(&product); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid request body")
 		return
 	}
 
 	if err := h.usecase.Create(&product); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		apierror.Internal(c, "product.create", err)
 		return
 	}
 
@@ -48,13 +49,13 @@ func (h *ProductHandler) Create(c *gin.Context) {
 func (h *ProductHandler) FindAll(c *gin.Context) {
 	page, limit, err := parseProductPagination(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination parameters")
 		return
 	}
 
 	products, total, err := h.usecase.FindAll(page, limit)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		apierror.Internal(c, "product.find_all", err)
 		return
 	}
 
@@ -80,16 +81,12 @@ func (h *ProductHandler) FindAllCursor(c *gin.Context) {
 	if rawLimit, exists := c.GetQuery("limit"); exists {
 		parsedLimit, err := strconv.Atoi(rawLimit)
 		if err != nil || parsedLimit < 1 {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "limit must be a positive integer",
-			})
+			apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination parameters")
 			return
 		}
 
 		if parsedLimit > maxProductPageSize {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "limit must not exceed 100",
-			})
+			apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination parameters")
 			return
 		}
 
@@ -102,9 +99,7 @@ func (h *ProductHandler) FindAllCursor(c *gin.Context) {
 	if rawAfterID, exists := c.GetQuery("after_id"); exists {
 		parsedID, err := strconv.ParseUint(rawAfterID, 10, strconv.IntSize)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error": "after_id must be a non-negative integer",
-			})
+			apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid pagination parameters")
 			return
 		}
 
@@ -114,9 +109,7 @@ func (h *ProductHandler) FindAllCursor(c *gin.Context) {
 	// Fetch limit + 1 records to determine has_more
 	products, err := h.usecase.FindAllAfterID(afterID, limit+1)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+		apierror.Internal(c, "product.find_all_cursor", err)
 		return
 	}
 
@@ -176,18 +169,18 @@ func parseProductPagination(c *gin.Context) (int, int, error) {
 func (h *ProductHandler) FindByID(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid product ID")
 		return
 	}
 
 	product, err := h.usecase.FindByID(uint(id))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Product not found"})
+			apierror.Write(c, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found")
 			return
 		}
 
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		apierror.Internal(c, "product.find_by_id", err)
 		return
 	}
 
@@ -198,23 +191,23 @@ func (h *ProductHandler) FindByID(c *gin.Context) {
 func (h *ProductHandler) Update(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid product ID")
 		return
 	}
 
 	var product domain.Product
 	if err := c.ShouldBindJSON(&product); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid request body")
 		return
 	}
 
 	if err := h.usecase.Update(uint(id), &product); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Product not found"})
+			apierror.Write(c, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found")
 			return
 		}
 
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		apierror.Internal(c, "product.update", err)
 		return
 	}
 
@@ -225,17 +218,17 @@ func (h *ProductHandler) Update(c *gin.Context) {
 func (h *ProductHandler) Delete(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid product ID"})
+		apierror.Write(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid product ID")
 		return
 	}
 
 	if err := h.usecase.Delete(uint(id)); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Product not found"})
+			apierror.Write(c, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found")
 			return
 		}
 
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		apierror.Internal(c, "product.delete", err)
 		return
 	}
 

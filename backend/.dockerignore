@@ -1,0 +1,65 @@
+# Docker/BuildKit metadata
+.git
+**/.git
+
+# Environment files and secrets at any depth
+.env
+.env.*
+**/.env
+**/.env.*
+secrets/
+**/secrets/
+**/secrets/**
+**/*secret*
+**/*credential*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.p8
+**/*.ppk
+**/*.jks
+**/*.keystore
+**/id_rsa*
+**/id_ed25519*
+
+# Executables and build outputs
+**/*.exe
+**/*.dll
+**/*.so
+**/*.dylib
+**/*.a
+**/*.o
+**/bin/
+**/build/
+**/dist/
+
+# Coverage and generated test artifacts; *_test.go source remains included
+**/coverage
+**/coverage.*
+**/*.cover
+**/*.prof
+**/*.pprof
+**/*.test
+**/$profile
+**/test-results/
+
+# Temporary files, logs, and editor/IDE metadata
+**/tmp/
+**/temp/
+**/*.tmp
+**/*.temp
+**/*.bak
+**/*.old
+**/*.orig
+**/*.log
+**/*~
+**/*.swp
+**/*.swo
+**/.DS_Store
+**/Thumbs.db
+**/.idea/
+**/.vscode/
+**/.fleet/
+**/.history/
+**/*.code-workspace

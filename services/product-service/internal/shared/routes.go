@@ -1,7 +1,10 @@
 package shared
 
 import (
+	"net/http"
+
 	"github.com/COPXD/product-service/internal/product/handler"
+	"github.com/COPXD/product-service/internal/shared/apierror"
 	"github.com/COPXD/product-service/internal/shared/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +29,10 @@ func SetupRoutes(
 	{
 		registerProductRoutes(api, productHandler)
 	}
+
+	router.NoRoute(func(c *gin.Context) {
+		apierror.Write(c, http.StatusNotFound, "NOT_FOUND", "Route not found")
+	})
 }
 
 func registerHealthRoutes(

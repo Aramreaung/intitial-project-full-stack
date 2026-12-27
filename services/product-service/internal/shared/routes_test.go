@@ -1,6 +1,8 @@
 package shared
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/COPXD/product-service/internal/product/handler"
@@ -34,4 +36,17 @@ func TestSetupRoutes(t *testing.T) {
 		"PUT /api/v1/products/:id",
 		"DELETE /api/v1/products/:id",
 	}, routes)
+}
+
+func TestSetupRoutesUnknownPathUsesJSONError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	SetupRoutes(router, handler.NewProductHandler(nil), NewHealthHandler(nil))
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/unknown", nil)
+	router.ServeHTTP(recorder, request)
+
+	assert.Equal(t, http.StatusNotFound, recorder.Code)
+	assert.JSONEq(t, `{"error":"Route not found","code":"NOT_FOUND"}`, recorder.Body.String())
 }
