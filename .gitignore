@@ -1,0 +1,27 @@
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Go build artifacts
+*.exe
+*.test
+*.out
+coverage
+coverage.*
+$profile
+
+# Logs
+*.log
+
+# Go dependencies
+/vendor/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
